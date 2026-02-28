@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Job Applier</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 13px;
+      width: 380px;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 480px;
+    }
+
+    /* ── Header ──────────────────────────────────────── */
+    .header {
+      background: #1e293b;
+      padding: 12px 16px 0;
+      border-bottom: 1px solid #334155;
+    }
+    .header h1 {
+      font-size: 15px;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 10px;
+    }
+    .tabs {
+      display: flex;
+      gap: 2px;
+    }
+    .tab {
+      flex: 1;
+      padding: 7px 4px;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: center;
+      transition: color .15s, border-color .15s;
+    }
+    .tab:hover { color: #cbd5e1; }
+    .tab.active { color: #38bdf8; border-bottom-color: #38bdf8; }
+
+    /* ── Panels ──────────────────────────────────────── */
+    .panel { display: none; padding: 14px 16px; }
+    .panel.active { display: block; }
+
+    /* ── Apply panel ─────────────────────────────────── */
+    .apply-btn {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      background: #38bdf8;
+      color: #0f172a;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .apply-btn:hover { background: #7dd3fc; }
+    .apply-btn:disabled { background: #334155; color: #64748b; cursor: default; }
+
+    .status-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      background: #1e293b;
+      border-radius: 6px;
+      color: #94a3b8;
+      min-height: 36px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .status-box.success { color: #4ade80; }
+    .status-box.warn    { color: #fbbf24; }
+    .status-box.error   { color: #f87171; }
+
+    .log-btn {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 9px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #cbd5e1;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .log-btn:hover { background: #273549; }
+
+    /* ── Profile panel ───────────────────────────────── */
+    .section-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: #64748b;
+      margin: 14px 0 6px;
+    }
+    .section-title:first-child { margin-top: 0; }
+
+    .field-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .field-row label { flex: 0 0 90px; color: #94a3b8; padding-top: 5px; font-size: 12px; }
+    .field-row input, .field-row textarea, .field-row select {
+      flex: 1;
+      padding: 5px 8px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-family: inherit;
+      resize: vertical;
+    }
+    .field-row select { resize: none; }
+    .field-row input:focus, .field-row textarea:focus, .field-row select:focus {
+      outline: none;
+      border-color: #38bdf8;
+    }
+
+    /* experience / education cards */
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      position: relative;
+    }
+    .card .card-title {
+      font-weight: 600;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .card .remove-btn {
+      position: absolute;
+      top: 8px; right: 10px;
+      background: none;
+      border: none;
+      color: #475569;
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+    }
+    .card .remove-btn:hover { color: #f87171; }
+
+    .add-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      background: none;
+      border: 1px dashed #334155;
+      border-radius: 6px;
+      color: #64748b;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .add-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+
+    .save-btn {
+      display: block;
+      width: 100%;
+      margin-top: 14px;
+      padding: 9px;
+      background: #334155;
+      border: none;
+      border-radius: 8px;
+      color: #e2e8f0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .save-btn:hover { background: #3d5068; }
+    .save-confirm { text-align: center; font-size: 11px; color: #4ade80; margin-top: 6px; display: none; }
+
+    /* skills tags */
+    .tags-input {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 6px 8px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      min-height: 34px;
+      cursor: text;
+      flex: 1;
+    }
+    .tags-input:focus-within { border-color: #38bdf8; }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 6px;
+      background: #0369a1;
+      color: #e0f2fe;
+      border-radius: 4px;
+      font-size: 11px;
+    }
+    .tag .tag-remove {
+      cursor: pointer;
+      opacity: .7;
+      font-size: 12px;
+      line-height: 1;
+    }
+    .tag .tag-remove:hover { opacity: 1; }
+    .tags-input input {
+      border: none;
+      background: transparent;
+      color: #e2e8f0;
+      font-size: 12px;
+      min-width: 80px;
+      flex: 1;
+      padding: 0;
+    }
+    .tags-input input:focus { outline: none; }
+
+    /* ── History panel ───────────────────────────────── */
+    .app-list { max-height: 360px; overflow-y: auto; }
+    .app-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      background: #1e293b;
+      border-radius: 7px;
+      margin-bottom: 6px;
+    }
+    .app-item .app-info { flex: 1; min-width: 0; }
+    .app-item .app-title {
+      font-weight: 600;
+      font-size: 12px;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .app-item .app-meta { font-size: 11px; color: #64748b; margin-top: 1px; }
+    .status-badge {
+      flex: 0 0 auto;
+      padding: 3px 7px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+    }
+    .status-applied  { background: #1d4ed8; color: #bfdbfe; }
+    .status-interview{ background: #d97706; color: #fef3c7; }
+    .status-offer    { background: #15803d; color: #bbf7d0; }
+    .status-rejected { background: #991b1b; color: #fecaca; }
+
+    .empty-state { text-align: center; color: #475569; padding: 40px 0; font-size: 12px; }
+
+    /* ── Keywords panel ──────────────────────────────── */
+    .kw-section { margin-bottom: 14px; }
+    .kw-section h3 { font-size: 12px; font-weight: 600; color: #94a3b8; margin-bottom: 8px; }
+    .kw-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .kw-chip {
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .kw-chip.missing {
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #94a3b8;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .kw-chip.missing:hover { border-color: #38bdf8; color: #38bdf8; }
+    .kw-chip.hot {
+      background: #7c3aed20;
+      border: 1px solid #7c3aed;
+      color: #c4b5fd;
+    }
+    .kw-chip.have {
+      background: #15803d20;
+      border: 1px solid #15803d;
+      color: #86efac;
+    }
+    .kw-hint { font-size: 11px; color: #475569; margin-bottom: 8px; }
+    .scan-btn {
+      display: block;
+      width: 100%;
+      padding: 9px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      color: #94a3b8;
+      font-size: 12px;
+      cursor: pointer;
+      margin-bottom: 12px;
+      transition: background .15s;
+    }
+    .scan-btn:hover { background: #273549; color: #e2e8f0; }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>&#128188; Job Applier</h1>
+  <div class="tabs">
+    <button class="tab active" data-tab="apply">Apply</button>
+    <button class="tab" data-tab="profile">Profile</button>
+    <button class="tab" data-tab="history">History</button>
+    <button class="tab" data-tab="keywords">Keywords</button>
+  </div>
+</div>
+
+<!-- ═══════════════════ APPLY ═══════════════════ -->
+<div id="panel-apply" class="panel active">
+  <button id="autofill-btn" class="apply-btn">&#9889; Autofill This Page</button>
+  <div id="fill-status" class="status-box">Open a job application and click above.</div>
+
+  <button id="log-app-btn" class="log-btn">&#43; Log This Application</button>
+</div>
+
+<!-- ═══════════════════ PROFILE ══════════════════ -->
+<div id="panel-profile" class="panel">
+  <div class="section-title">Personal</div>
+  <div class="field-row"><label>First Name</label> <input id="p-firstName" /></div>
+  <div class="field-row"><label>Last Name</label>  <input id="p-lastName" /></div>
+  <div class="field-row"><label>Middle Name</label><input id="p-middleName" /></div>
+  <div class="field-row"><label>Email</label>      <input id="p-email" type="email" /></div>
+  <div class="field-row"><label>Phone</label>      <input id="p-phone" /></div>
+  <div class="field-row">
+    <label>Phone Type</label>
+    <select id="p-phoneDeviceType">
+      <option value="">—</option>
+      <option value="Mobile">Mobile</option>
+      <option value="Home">Home</option>
+      <option value="Work">Work</option>
+    </select>
+  </div>
+  <div class="field-row"><label>Address</label>   <input id="p-address1" placeholder="Street address" /></div>
+  <div class="field-row"><label>Address 2</label> <input id="p-address2" placeholder="Apt, suite, etc." /></div>
+  <div class="field-row"><label>City</label>       <input id="p-city" /></div>
+  <div class="field-row"><label>State</label>      <input id="p-state" /></div>
+  <div class="field-row"><label>ZIP</label>        <input id="p-zip" /></div>
+  <div class="field-row"><label>Country</label>    <input id="p-country" /></div>
+  <div class="field-row"><label>LinkedIn</label>   <input id="p-linkedin" /></div>
+  <div class="field-row"><label>Website</label>    <input id="p-website" /></div>
+  <div class="field-row"><label>GitHub</label>     <input id="p-github" /></div>
+  <div class="field-row"><label>Avail. Date</label><input id="p-availableDate" placeholder="e.g. 2-weeks notice" /></div>
+  <div class="field-row"><label>Salary Ask</label> <input id="p-salary" placeholder="e.g. 120000" /></div>
+  <div class="field-row"><label>Referral</label>   <input id="p-referral" placeholder="e.g. LinkedIn" /></div>
+
+  <div class="section-title">Summary / Cover Letter Base</div>
+  <div class="field-row"><label>Summary</label><textarea id="p-summary" rows="4"></textarea></div>
+
+  <div class="section-title">Skills</div>
+  <div class="field-row">
+    <label>Skills</label>
+    <div class="tags-input" id="skills-container">
+      <input id="skills-input" placeholder="Type &amp; press Enter" />
+    </div>
+  </div>
+
+  <div class="section-title">Work Experience</div>
+  <div id="exp-list"></div>
+  <button class="add-btn" id="add-exp">&#43; Add Experience</button>
+
+  <div class="section-title">Education</div>
+  <div id="edu-list"></div>
+  <button class="add-btn" id="add-edu">&#43; Add Education</button>
+
+  <div class="section-title">Application Questions</div>
+  <div class="field-row">
+    <label>Work Auth.</label>
+    <select id="p-workAuthorized">
+      <option value="">—</option>
+      <option value="Yes">Yes</option>
+      <option value="No">No</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Sponsorship</label>
+    <select id="p-requireSponsorship">
+      <option value="">—</option>
+      <option value="No">No</option>
+      <option value="Yes">Yes</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Diversity ID</label>
+    <select id="p-diverseCandidate">
+      <option value="">— prefer not to answer —</option>
+      <option value="I identify as a diverse candidate">I identify as a diverse candidate</option>
+      <option value="I do not identify as a diverse candidate">I do not identify as a diverse candidate</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+
+  <div class="section-title">EEO / Demographic (optional)</div>
+  <div class="field-row">
+    <label>Gender</label>
+    <select id="p-gender">
+      <option value="">— prefer not to answer —</option>
+      <option value="Man">Man</option>
+      <option value="Woman">Woman</option>
+      <option value="Non-binary">Non-binary</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Gender (birth)</label>
+    <select id="p-genderAtBirth">
+      <option value="">— prefer not to answer —</option>
+      <option value="Male">Male</option>
+      <option value="Female">Female</option>
+      <option value="Intersex">Intersex</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Ethnicity</label>
+    <select id="p-ethnicity">
+      <option value="">— prefer not to answer —</option>
+      <option value="Not Hispanic or Latino">Not Hispanic or Latino</option>
+      <option value="Hispanic or Latino">Hispanic or Latino</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Race</label>
+    <select id="p-race">
+      <option value="">— prefer not to answer —</option>
+      <option value="Asian">Asian</option>
+      <option value="White">White</option>
+      <option value="Black or African American">Black or African American</option>
+      <option value="American Indian or Alaska Native">American Indian or Alaska Native</option>
+      <option value="Native Hawaiian or Other Pacific Islander">Native Hawaiian or Other Pacific Islander</option>
+      <option value="Two or More Races">Two or More Races</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Disability</label>
+    <select id="p-disability">
+      <option value="">— prefer not to answer —</option>
+      <option value="No">No, I do not have a disability</option>
+      <option value="Yes">Yes, I have a disability</option>
+      <option value="Prefer Not to Say">I don't wish to answer</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Veteran</label>
+    <select id="p-veteran">
+      <option value="">— prefer not to answer —</option>
+      <option value="Not a Protected Veteran">I am not a protected veteran</option>
+      <option value="Protected Veteran">I identify as a protected veteran</option>
+      <option value="Prefer Not to Say">I don't wish to answer</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>LGBTQ+</label>
+    <select id="p-lgbtq">
+      <option value="">— prefer not to answer —</option>
+      <option value="No">No, I do not self identify as LGBTQ+</option>
+      <option value="Yes">Yes, I self identify as LGBTQ+</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+  <div class="field-row">
+    <label>Military</label>
+    <select id="p-militaryExperience">
+      <option value="">— prefer not to answer —</option>
+      <option value="No">No current or former military service</option>
+      <option value="Active">Active duty</option>
+      <option value="Veteran">Veteran / former service member</option>
+      <option value="Prefer Not to Say">Prefer Not to Say</option>
+    </select>
+  </div>
+
+  <button class="save-btn" id="save-profile">Save Profile</button>
+  <div class="save-confirm" id="save-confirm">&#10003; Saved!</div>
+</div>
+
+<!-- ═══════════════════ HISTORY ══════════════════ -->
+<div id="panel-history" class="panel">
+  <div class="app-list" id="app-list">
+    <div class="empty-state">No applications logged yet.</div>
+  </div>
+</div>
+
+<!-- ═══════════════════ KEYWORDS ═════════════════ -->
+<div id="panel-keywords" class="panel">
+  <button class="scan-btn" id="scan-btn">&#128269; Scan Current Page for Keywords</button>
+
+  <div class="kw-section" id="kw-hot-section" style="display:none">
+    <h3>&#128293; High-value keywords (from interviews/offers)</h3>
+    <p class="kw-hint">These appeared in applications where you got interviews. Add them to your profile.</p>
+    <div class="kw-grid" id="kw-hot"></div>
+  </div>
+
+  <div class="kw-section" id="kw-missing-section" style="display:none">
+    <h3>&#128161; Keywords on this page not in your profile</h3>
+    <p class="kw-hint">Click a keyword to add it to your Skills.</p>
+    <div class="kw-grid" id="kw-missing"></div>
+  </div>
+
+  <div class="kw-section" id="kw-have-section" style="display:none">
+    <h3>&#10003; Keywords you already have</h3>
+    <div class="kw-grid" id="kw-have"></div>
+  </div>
+
+  <div class="empty-state" id="kw-empty">Scan a job posting to see keyword insights.</div>
+</div>
+
+<script src="popup.js"></script>
+</body>
+</html>
