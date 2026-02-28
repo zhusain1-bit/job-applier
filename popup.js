@@ -22,22 +22,26 @@ const DEFAULT_PROFILE = {
 };
 
 // ── State ──────────────────────────────────────────────────────────────────
-let profile = structuredClone(DEFAULT_PROFILE);
-let history = []; // [{ id, company, title, url, date, status, keywords }]
+let profile        = structuredClone(DEFAULT_PROFILE);
+let history        = [];
+let savedMappings  = {}; // { "Phone Device Type": { type: "profile", key: "phoneDeviceType" } | { type: "value", value: "..." } }
+let unmatchedFields = []; // [{ label: "Phone Device Type", seen: 1 }]
 
 // ── Storage helpers ────────────────────────────────────────────────────────
 function loadAll() {
   return new Promise(resolve => {
-    chrome.storage.local.get(['profile', 'history'], data => {
-      if (data.profile) profile = data.profile;
-      if (data.history) history = data.history;
+    chrome.storage.local.get(['profile', 'history', 'savedMappings', 'unmatchedFields'], data => {
+      if (data.profile)         profile         = data.profile;
+      if (data.history)         history         = data.history;
+      if (data.savedMappings)   savedMappings   = data.savedMappings;
+      if (data.unmatchedFields) unmatchedFields = data.unmatchedFields;
       resolve();
     });
   });
 }
 function saveAll() {
   return new Promise(resolve => {
-    chrome.storage.local.set({ profile, history }, resolve);
+    chrome.storage.local.set({ profile, history, savedMappings, unmatchedFields }, resolve);
   });
 }
 
@@ -48,71 +52,86 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'fields') renderFieldsPanel();
   });
 });
 
 // ── APPLY panel ────────────────────────────────────────────────────────────
 document.getElementById('autofill-btn').addEventListener('click', async () => {
-  const btn = document.getElementById('autofill-btn');
+  const btn    = document.getElementById('autofill-btn');
   const status = document.getElementById('fill-status');
 
-  btn.disabled = true;
+  btn.disabled    = true;
   btn.textContent = 'Filling…';
-  status.className = 'status-box';
+  status.className   = 'status-box';
   status.textContent = 'Working…';
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const results = await chrome.tabs.sendMessage(tab.id, { action: 'autofill', profile });
+    const results = await chrome.tabs.sendMessage(tab.id, {
+      action: 'autofill',
+      profile,
+      customMappings: savedMappings,
+    });
+
+    // Collect newly discovered unmatched fields
+    if (results.unmatched && results.unmatched.length > 0) {
+      results.unmatched.forEach(label => {
+        if (savedMappings[label]) return; // already mapped
+        const existing = unmatchedFields.find(u => u.label === label);
+        if (existing) {
+          existing.seen++;
+        } else {
+          unmatchedFields.push({ label, seen: 1 });
+        }
+      });
+      await saveAll();
+    }
+
     if (results && results.filled > 0) {
-      status.className = 'status-box success';
-      status.textContent = `✓ Filled ${results.filled} field(s). ${results.skipped} skipped.`;
+      const unmatchedCount = (results.unmatched || []).filter(l => !savedMappings[l]).length;
+      status.className   = 'status-box success';
+      status.textContent = `✓ Filled ${results.filled} field(s). ${results.skipped} skipped.` +
+        (unmatchedCount > 0 ? ` ${unmatchedCount} unmatched — check the Fields tab.` : '');
     } else {
-      status.className = 'status-box warn';
+      status.className   = 'status-box warn';
       status.textContent = 'No matching fields found on this page. Make sure you\'re on a job application form.';
     }
   } catch (e) {
-    status.className = 'status-box error';
+    status.className   = 'status-box error';
     status.textContent = 'Could not connect to this page. Try refreshing the tab.';
   }
 
-  btn.disabled = false;
+  btn.disabled    = false;
   btn.textContent = '⚡ Autofill This Page';
 });
 
 document.getElementById('log-app-btn').addEventListener('click', async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    let keywords = [];
-    try {
-      const res = await chrome.tabs.sendMessage(tab.id, { action: 'getKeywords' });
-      keywords = res.keywords || [];
-    } catch (_) {}
 
-    // Parse company/title from page title heuristically
-    const parts = tab.title.replace(/\s*[-|–—]\s*/g, '|').split('|');
+    const parts         = tab.title.replace(/\s*[-|–—]\s*/g, '|').split('|');
     const guessedTitle   = parts[0]?.trim() || '';
     const guessedCompany = parts[1]?.trim() || '';
 
     const id = Date.now().toString(36);
     history.unshift({
       id,
-      company:  guessedCompany,
-      title:    guessedTitle,
-      url:      tab.url,
-      date:     new Date().toISOString().slice(0, 10),
-      status:   'applied',
-      keywords,
+      company: guessedCompany,
+      title:   guessedTitle,
+      url:     tab.url,
+      date:    new Date().toISOString().slice(0, 10),
+      status:  'applied',
     });
     await saveAll();
     renderHistory();
 
     const status = document.getElementById('fill-status');
-    status.className = 'status-box success';
+    status.className   = 'status-box success';
     status.textContent = `✓ Logged: "${guessedTitle}" at "${guessedCompany}"`;
   } catch (e) {
     const status = document.getElementById('fill-status');
-    status.className = 'status-box error';
+    status.className   = 'status-box error';
     status.textContent = 'Could not log application.';
   }
 });
@@ -120,41 +139,41 @@ document.getElementById('log-app-btn').addEventListener('click', async () => {
 // ── PROFILE panel ──────────────────────────────────────────────────────────
 function loadProfileUI() {
   const p = profile.personal || {};
-  document.getElementById('p-firstName').value        = p.firstName        || '';
-  document.getElementById('p-lastName').value         = p.lastName         || '';
-  document.getElementById('p-middleName').value       = p.middleName       || '';
-  document.getElementById('p-email').value            = p.email            || '';
-  document.getElementById('p-phone').value            = p.phone            || '';
-  document.getElementById('p-phoneDeviceType').value  = p.phoneDeviceType  || '';
-  document.getElementById('p-address1').value         = p.address1         || '';
-  document.getElementById('p-address2').value         = p.address2         || '';
-  document.getElementById('p-city').value             = p.city             || '';
-  document.getElementById('p-state').value            = p.state            || '';
-  document.getElementById('p-zip').value              = p.zip              || '';
-  document.getElementById('p-country').value          = p.country          || '';
-  document.getElementById('p-linkedin').value         = p.linkedin         || '';
-  document.getElementById('p-website').value          = p.website          || '';
-  document.getElementById('p-github').value           = p.github           || '';
-  document.getElementById('p-availableDate').value    = p.availableDate    || '';
-  document.getElementById('p-salary').value           = p.salary           || '';
-  document.getElementById('p-referral').value         = p.referral         || '';
-  document.getElementById('p-workAuthorized').value   = p.workAuthorized   || '';
+  document.getElementById('p-firstName').value          = p.firstName          || '';
+  document.getElementById('p-lastName').value           = p.lastName           || '';
+  document.getElementById('p-middleName').value         = p.middleName         || '';
+  document.getElementById('p-email').value              = p.email              || '';
+  document.getElementById('p-phone').value              = p.phone              || '';
+  document.getElementById('p-phoneDeviceType').value    = p.phoneDeviceType    || '';
+  document.getElementById('p-address1').value           = p.address1           || '';
+  document.getElementById('p-address2').value           = p.address2           || '';
+  document.getElementById('p-city').value               = p.city               || '';
+  document.getElementById('p-state').value              = p.state              || '';
+  document.getElementById('p-zip').value                = p.zip                || '';
+  document.getElementById('p-country').value            = p.country            || '';
+  document.getElementById('p-linkedin').value           = p.linkedin           || '';
+  document.getElementById('p-website').value            = p.website            || '';
+  document.getElementById('p-github').value             = p.github             || '';
+  document.getElementById('p-availableDate').value      = p.availableDate      || '';
+  document.getElementById('p-salary').value             = p.salary             || '';
+  document.getElementById('p-referral').value           = p.referral           || '';
+  document.getElementById('p-workAuthorized').value     = p.workAuthorized     || '';
   document.getElementById('p-requireSponsorship').value = p.requireSponsorship || '';
-  document.getElementById('p-diverseCandidate').value = p.diverseCandidate || '';
-  document.getElementById('p-summary').value          = profile.summary    || '';
+  document.getElementById('p-diverseCandidate').value   = p.diverseCandidate   || '';
+  document.getElementById('p-summary').value            = profile.summary      || '';
 
   renderSkillTags(profile.skills || []);
   renderExpCards(profile.experience || []);
   renderEduCards(profile.education || []);
 
   const e = profile.eeo || {};
-  document.getElementById('p-gender').value            = e.gender            || '';
-  document.getElementById('p-genderAtBirth').value     = e.genderAtBirth     || '';
-  document.getElementById('p-ethnicity').value         = e.ethnicity         || '';
-  document.getElementById('p-race').value              = e.race              || '';
-  document.getElementById('p-disability').value        = e.disability        || '';
-  document.getElementById('p-veteran').value           = e.veteran           || '';
-  document.getElementById('p-lgbtq').value             = e.lgbtq             || '';
+  document.getElementById('p-gender').value             = e.gender             || '';
+  document.getElementById('p-genderAtBirth').value      = e.genderAtBirth      || '';
+  document.getElementById('p-ethnicity').value          = e.ethnicity          || '';
+  document.getElementById('p-race').value               = e.race               || '';
+  document.getElementById('p-disability').value         = e.disability         || '';
+  document.getElementById('p-veteran').value            = e.veteran            || '';
+  document.getElementById('p-lgbtq').value              = e.lgbtq              || '';
   document.getElementById('p-militaryExperience').value = e.militaryExperience || '';
 }
 
@@ -193,7 +212,6 @@ function readProfileUI() {
     lgbtq:              document.getElementById('p-lgbtq').value,
     militaryExperience: document.getElementById('p-militaryExperience').value,
   };
-  // skills, experience, education are updated live via their own handlers
 }
 
 document.getElementById('save-profile').addEventListener('click', async () => {
@@ -207,8 +225,7 @@ document.getElementById('save-profile').addEventListener('click', async () => {
 // ── Skills tag input ───────────────────────────────────────────────────────
 function renderSkillTags(skills) {
   const container = document.getElementById('skills-container');
-  const input = document.getElementById('skills-input');
-  // Clear existing tags (keep the input)
+  const input     = document.getElementById('skills-input');
   [...container.children].forEach(c => { if (c !== input) c.remove(); });
 
   skills.forEach(skill => {
@@ -373,7 +390,7 @@ document.getElementById('add-edu').addEventListener('click', () => {
 });
 
 // ── HISTORY panel ──────────────────────────────────────────────────────────
-const STATUSES = ['applied', 'interview', 'offer', 'rejected'];
+const STATUSES    = ['applied', 'interview', 'offer', 'rejected'];
 const NEXT_STATUS = { applied: 'interview', interview: 'offer', offer: 'rejected', rejected: 'applied' };
 
 function renderHistory() {
@@ -406,93 +423,205 @@ function renderHistory() {
   });
 }
 
-// ── KEYWORDS panel ─────────────────────────────────────────────────────────
-document.getElementById('scan-btn').addEventListener('click', async () => {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const res = await chrome.tabs.sendMessage(tab.id, { action: 'getKeywords' });
-    renderKeywordInsights(res.keywords || []);
-  } catch (e) {
-    document.getElementById('kw-empty').textContent = 'Could not scan this page. Try refreshing.';
-    document.getElementById('kw-empty').style.display = 'block';
+// ── FIELDS panel ────────────────────────────────────────────────────────────
+
+// All known profile fields and their human-readable labels (for fuzzy matching + dropdown)
+const PROFILE_FIELD_DEFS = [
+  { key: 'firstName',          label: 'First Name' },
+  { key: 'lastName',           label: 'Last Name' },
+  { key: 'middleName',         label: 'Middle Name' },
+  { key: 'email',              label: 'Email' },
+  { key: 'phone',              label: 'Phone' },
+  { key: 'phoneDeviceType',    label: 'Phone Type' },
+  { key: 'address1',           label: 'Address Line 1' },
+  { key: 'address2',           label: 'Address Line 2' },
+  { key: 'city',               label: 'City' },
+  { key: 'state',              label: 'State' },
+  { key: 'zip',                label: 'ZIP Code' },
+  { key: 'country',            label: 'Country' },
+  { key: 'linkedin',           label: 'LinkedIn' },
+  { key: 'website',            label: 'Website' },
+  { key: 'github',             label: 'GitHub' },
+  { key: 'availableDate',      label: 'Available Date' },
+  { key: 'salary',             label: 'Salary' },
+  { key: 'referral',           label: 'Referral Source' },
+  { key: 'summary',            label: 'Summary' },
+  { key: 'workAuthorized',     label: 'Work Authorized' },
+  { key: 'requireSponsorship', label: 'Require Sponsorship' },
+  { key: 'diverseCandidate',   label: 'Diverse Candidate' },
+  { key: 'gender',             label: 'Gender' },
+  { key: 'genderAtBirth',      label: 'Gender at Birth' },
+  { key: 'ethnicity',          label: 'Ethnicity' },
+  { key: 'race',               label: 'Race' },
+  { key: 'disability',         label: 'Disability' },
+  { key: 'veteran',            label: 'Veteran Status' },
+  { key: 'lgbtq',              label: 'LGBTQ+' },
+  { key: 'militaryExperience', label: 'Military Experience' },
+];
+
+// Jaccard word-overlap similarity — e.g. "Phone Device Type" vs "Phone Type" → 0.67
+function labelSimilarity(a, b) {
+  const words = s => s.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(Boolean);
+  const wa = new Set(words(a));
+  const wb = new Set(words(b));
+  const inter = [...wa].filter(w => wb.has(w)).length;
+  const union = new Set([...wa, ...wb]).size;
+  return union === 0 ? 0 : inter / union;
+}
+
+// Returns the profile key most similar to a page field label, or null if below threshold
+function suggestProfileKey(fieldLabel) {
+  let best = null, bestScore = 0.39;
+  for (const def of PROFILE_FIELD_DEFS) {
+    const score = labelSimilarity(fieldLabel, def.label);
+    if (score > bestScore) { bestScore = score; best = def.key; }
   }
-});
+  return best;
+}
 
-function renderKeywordInsights(pageKeywords) {
-  const mySkills = new Set((profile.skills || []).map(s => s.toLowerCase()));
+function renderFieldsPanel() {
+  const pendingList = document.getElementById('fields-unmatched-list');
+  const mappedList  = document.getElementById('fields-mapped-list');
+  const mappedSection = document.getElementById('fields-mapped-section');
 
-  // Compute "hot" keywords — those that appeared in interview/offer applications
-  const hotSet = new Set();
-  history.forEach(app => {
-    if (app.status === 'interview' || app.status === 'offer') {
-      (app.keywords || []).forEach(k => hotSet.add(k.toLowerCase()));
-    }
-  });
+  // ── Pending (unmatched, not yet mapped) ────────────────────────────────
+  const pending = unmatchedFields.filter(u => !savedMappings[u.label]);
 
-  const missing = [];
-  const have    = [];
-  const hot     = [];
-
-  pageKeywords.forEach(kw => {
-    const lw = kw.toLowerCase();
-    if (hotSet.has(lw) && !mySkills.has(lw)) {
-      hot.push(kw);
-    } else if (mySkills.has(lw)) {
-      have.push(kw);
-    } else {
-      missing.push(kw);
-    }
-  });
-
-  document.getElementById('kw-empty').style.display = 'none';
-
-  // Hot section
-  const hotSection = document.getElementById('kw-hot-section');
-  const hotGrid = document.getElementById('kw-hot');
-  if (hot.length) {
-    hotSection.style.display = 'block';
-    hotGrid.innerHTML = hot.map(k => `<span class="kw-chip hot">${esc(k)}</span>`).join('');
+  if (!pending.length) {
+    pendingList.innerHTML = '<div class="empty-state" style="padding:16px 0">No unmatched fields yet.<br>Click Autofill or Scan to discover them.</div>';
   } else {
-    hotSection.style.display = 'none';
-  }
+    pendingList.innerHTML = pending.map(u => {
+      const suggestedKey   = suggestProfileKey(u.label);
+      const suggestedLabel = suggestedKey ? PROFILE_FIELD_DEFS.find(d => d.key === suggestedKey)?.label : null;
+      const optionsHTML = PROFILE_FIELD_DEFS.map(d =>
+        `<option value="${d.key}" ${d.key === suggestedKey ? 'selected' : ''}>${esc(d.label)}</option>`
+      ).join('');
 
-  // Missing section
-  const missingSection = document.getElementById('kw-missing-section');
-  const missingGrid = document.getElementById('kw-missing');
-  if (missing.length) {
-    missingSection.style.display = 'block';
-    missingGrid.innerHTML = missing.map(k =>
-      `<span class="kw-chip missing" data-kw="${esc(k)}">${esc(k)}</span>`
-    ).join('');
-    missingGrid.querySelectorAll('.kw-chip.missing').forEach(chip => {
-      chip.addEventListener('click', async () => {
-        const kw = chip.dataset.kw;
-        if (!(profile.skills || []).includes(kw)) {
-          profile.skills = [...(profile.skills || []), kw];
-          await saveAll();
-          chip.className = 'kw-chip have';
-        }
+      return `
+        <div class="field-item" data-label="${esc(u.label)}">
+          <div class="field-item-top">
+            <span class="field-item-label">${esc(u.label)}</span>
+            <button class="field-dismiss-btn" data-label="${esc(u.label)}" title="Dismiss">✕</button>
+          </div>
+          ${suggestedLabel ? `<div class="field-suggestion">Fuzzy match: <strong>${esc(suggestedLabel)}</strong></div>` : '<div class="field-suggestion no-match">No close match found — map manually or enter a value</div>'}
+          <div class="field-item-controls">
+            <select class="field-map-select" data-label="${esc(u.label)}">
+              <option value="">— map to profile field —</option>
+              ${optionsHTML}
+              <option value="__custom__">Custom fixed value…</option>
+            </select>
+            <input class="field-custom-input" placeholder="type value here" style="display:none" />
+            <button class="field-save-btn" data-label="${esc(u.label)}">Save</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    // Toggle custom input visibility
+    pendingList.querySelectorAll('.field-map-select').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const customInput = sel.closest('.field-item').querySelector('.field-custom-input');
+        customInput.style.display = sel.value === '__custom__' ? 'block' : 'none';
       });
     });
-  } else {
-    missingSection.style.display = 'none';
+
+    // Save mapping
+    pendingList.querySelectorAll('.field-save-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const label       = btn.dataset.label;
+        const item        = btn.closest('.field-item');
+        const sel         = item.querySelector('.field-map-select');
+        const customInput = item.querySelector('.field-custom-input');
+
+        if (sel.value === '__custom__') {
+          const val = customInput.value.trim();
+          if (!val) { customInput.style.border = '1px solid #f87171'; return; }
+          savedMappings[label] = { type: 'value', value: val };
+        } else if (sel.value) {
+          savedMappings[label] = { type: 'profile', key: sel.value };
+        } else {
+          sel.style.border = '1px solid #f87171';
+          return;
+        }
+
+        await saveAll();
+        renderFieldsPanel();
+      });
+    });
+
+    // Dismiss (remove from unmatched list without mapping)
+    pendingList.querySelectorAll('.field-dismiss-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        unmatchedFields = unmatchedFields.filter(u => u.label !== btn.dataset.label);
+        await saveAll();
+        renderFieldsPanel();
+      });
+    });
   }
 
-  // Have section
-  const haveSection = document.getElementById('kw-have-section');
-  const haveGrid = document.getElementById('kw-have');
-  if (have.length) {
-    haveSection.style.display = 'block';
-    haveGrid.innerHTML = have.map(k => `<span class="kw-chip have">${esc(k)}</span>`).join('');
+  // ── Saved mappings ──────────────────────────────────────────────────────
+  const mappedEntries = Object.entries(savedMappings);
+  if (!mappedEntries.length) {
+    mappedSection.style.display = 'none';
   } else {
-    haveSection.style.display = 'none';
-  }
+    mappedSection.style.display = 'block';
+    mappedList.innerHTML = mappedEntries.map(([label, mapping]) => {
+      const dest = mapping.type === 'profile'
+        ? PROFILE_FIELD_DEFS.find(d => d.key === mapping.key)?.label || mapping.key
+        : `"${mapping.value}"`;
+      return `
+        <div class="mapped-item">
+          <span class="mapped-label">${esc(label)}</span>
+          <span class="mapped-arrow">→</span>
+          <span class="mapped-dest">${esc(dest)}</span>
+          <button class="mapped-remove" data-label="${esc(label)}" title="Remove mapping">×</button>
+        </div>`;
+    }).join('');
 
-  if (!hot.length && !missing.length && !have.length) {
-    document.getElementById('kw-empty').textContent = 'No keywords found on this page.';
-    document.getElementById('kw-empty').style.display = 'block';
+    mappedList.querySelectorAll('.mapped-remove').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        delete savedMappings[btn.dataset.label];
+        await saveAll();
+        renderFieldsPanel();
+      });
+    });
   }
 }
+
+document.getElementById('fields-scan-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('fields-scan-btn');
+  btn.textContent = 'Scanning…';
+  btn.disabled    = true;
+
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const res   = await chrome.tabs.sendMessage(tab.id, {
+      action:        'scanFields',
+      profile,
+      customMappings: savedMappings,
+    });
+
+    let added = 0;
+    (res.unmatched || []).forEach(({ label }) => {
+      if (savedMappings[label]) return;
+      const existing = unmatchedFields.find(u => u.label === label);
+      if (!existing) { unmatchedFields.push({ label, seen: 1 }); added++; }
+      else existing.seen++;
+    });
+
+    await saveAll();
+    renderFieldsPanel();
+
+    const matched   = (res.matched   || []).length;
+    const unmatched = (res.unmatched || []).length;
+    btn.textContent = `✓ ${matched} matched, ${unmatched} unmatched`;
+    setTimeout(() => { btn.textContent = '🔍 Scan This Page\'s Fields'; }, 3000);
+  } catch (e) {
+    btn.textContent = 'Could not scan — try refreshing';
+    setTimeout(() => { btn.textContent = '🔍 Scan This Page\'s Fields'; }, 3000);
+  }
+
+  btn.disabled = false;
+});
 
 // ── Utility ────────────────────────────────────────────────────────────────
 function esc(str) {

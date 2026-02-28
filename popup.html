@@ -269,39 +269,7 @@
 
     .empty-state { text-align: center; color: #475569; padding: 40px 0; font-size: 12px; }
 
-    /* ── Keywords panel ──────────────────────────────── */
-    .kw-section { margin-bottom: 14px; }
-    .kw-section h3 { font-size: 12px; font-weight: 600; color: #94a3b8; margin-bottom: 8px; }
-    .kw-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-    .kw-chip {
-      padding: 3px 9px;
-      border-radius: 20px;
-      font-size: 11px;
-      font-weight: 500;
-    }
-    .kw-chip.missing {
-      background: #1e293b;
-      border: 1px solid #475569;
-      color: #94a3b8;
-      cursor: pointer;
-      transition: border-color .15s, color .15s;
-    }
-    .kw-chip.missing:hover { border-color: #38bdf8; color: #38bdf8; }
-    .kw-chip.hot {
-      background: #7c3aed20;
-      border: 1px solid #7c3aed;
-      color: #c4b5fd;
-    }
-    .kw-chip.have {
-      background: #15803d20;
-      border: 1px solid #15803d;
-      color: #86efac;
-    }
-    .kw-hint { font-size: 11px; color: #475569; margin-bottom: 8px; }
+    /* ── Fields panel ────────────────────────────────── */
     .scan-btn {
       display: block;
       width: 100%;
@@ -315,7 +283,116 @@
       margin-bottom: 12px;
       transition: background .15s;
     }
-    .scan-btn:hover { background: #273549; color: #e2e8f0; }
+    .scan-btn:hover  { background: #273549; color: #e2e8f0; }
+    .scan-btn:disabled { opacity: .6; cursor: default; }
+
+    .fields-hint {
+      font-size: 11px;
+      color: #475569;
+      margin-bottom: 10px;
+      line-height: 1.5;
+    }
+
+    .field-item {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .field-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .field-item-label {
+      font-weight: 600;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    .field-suggestion {
+      font-size: 11px;
+      color: #38bdf8;
+      margin-bottom: 7px;
+    }
+    .field-suggestion.no-match { color: #64748b; }
+    .field-item-controls {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .field-map-select {
+      flex: 1;
+      min-width: 0;
+      padding: 4px 6px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 4px;
+      color: #e2e8f0;
+      font-size: 11px;
+      font-family: inherit;
+    }
+    .field-map-select:focus { outline: none; border-color: #38bdf8; }
+    .field-custom-input {
+      flex: 1;
+      padding: 4px 8px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 4px;
+      color: #e2e8f0;
+      font-size: 11px;
+      font-family: inherit;
+      margin-top: 5px;
+      width: 100%;
+    }
+    .field-custom-input:focus { outline: none; border-color: #38bdf8; }
+    .field-save-btn {
+      padding: 4px 10px;
+      background: #0369a1;
+      border: none;
+      border-radius: 4px;
+      color: #e0f2fe;
+      font-size: 11px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .field-save-btn:hover { background: #0284c7; }
+    .field-dismiss-btn {
+      padding: 2px 6px;
+      background: none;
+      border: none;
+      color: #475569;
+      font-size: 13px;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .field-dismiss-btn:hover { color: #f87171; }
+
+    .mapped-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      background: #1e293b;
+      border-radius: 6px;
+      margin-bottom: 5px;
+      font-size: 11px;
+    }
+    .mapped-label  { color: #94a3b8; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mapped-arrow  { color: #475569; flex-shrink: 0; }
+    .mapped-dest   { color: #4ade80; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mapped-remove {
+      background: none;
+      border: none;
+      color: #475569;
+      cursor: pointer;
+      font-size: 14px;
+      padding: 0 2px;
+      flex-shrink: 0;
+    }
+    .mapped-remove:hover { color: #f87171; }
 
     /* scrollbar */
     ::-webkit-scrollbar { width: 5px; }
@@ -331,7 +408,7 @@
     <button class="tab active" data-tab="apply">Apply</button>
     <button class="tab" data-tab="profile">Profile</button>
     <button class="tab" data-tab="history">History</button>
-    <button class="tab" data-tab="keywords">Keywords</button>
+    <button class="tab" data-tab="fields">Fields</button>
   </div>
 </div>
 
@@ -511,28 +588,20 @@
   </div>
 </div>
 
-<!-- ═══════════════════ KEYWORDS ═════════════════ -->
-<div id="panel-keywords" class="panel">
-  <button class="scan-btn" id="scan-btn">&#128269; Scan Current Page for Keywords</button>
+<!-- ═══════════════════ FIELDS ═══════════════════ -->
+<div id="panel-fields" class="panel">
+  <button class="scan-btn" id="fields-scan-btn">&#128269; Scan This Page's Fields</button>
 
-  <div class="kw-section" id="kw-hot-section" style="display:none">
-    <h3>&#128293; High-value keywords (from interviews/offers)</h3>
-    <p class="kw-hint">These appeared in applications where you got interviews. Add them to your profile.</p>
-    <div class="kw-grid" id="kw-hot"></div>
+  <p class="fields-hint">Fields the extension couldn't fill are listed below. Map each to a profile field (fuzzy suggestions shown in blue) or enter a fixed value. Mappings are saved and used automatically next time.</p>
+
+  <div id="fields-unmatched-list">
+    <div class="empty-state" style="padding:16px 0">No unmatched fields yet.<br>Click Autofill or Scan to discover them.</div>
   </div>
 
-  <div class="kw-section" id="kw-missing-section" style="display:none">
-    <h3>&#128161; Keywords on this page not in your profile</h3>
-    <p class="kw-hint">Click a keyword to add it to your Skills.</p>
-    <div class="kw-grid" id="kw-missing"></div>
+  <div id="fields-mapped-section" style="display:none">
+    <div class="section-title" style="margin-top:14px">Saved Mappings</div>
+    <div id="fields-mapped-list"></div>
   </div>
-
-  <div class="kw-section" id="kw-have-section" style="display:none">
-    <h3>&#10003; Keywords you already have</h3>
-    <div class="kw-grid" id="kw-have"></div>
-  </div>
-
-  <div class="empty-state" id="kw-empty">Scan a job posting to see keyword insights.</div>
 </div>
 
 <script src="popup.js"></script>

@@ -9,6 +9,7 @@ const FIELD_MAP = {
   fullName:           /\b(full[\s_-]?name|your[\s_-]?name)\b/i,
   email:              /\b(e[\s_-]?mail)\b/i,
   phone:              /\b(phone|telephone|mobile|cell)\b/i,
+  phoneDeviceType:    /\b(phone[\s_-]?(device[\s_-]?)?type|device[\s_-]?type)\b/i,
   address1:           /\b(address[\s_-]?line[\s_-]?1|street[\s_-]?address|address[\s_-]?1)\b/i,
   address2:           /\b(address[\s_-]?line[\s_-]?2|apartment|apt[\s._]|suite|unit[\s_-]?number)\b/i,
   city:               /\b(city|town|municipality)\b/i,
@@ -61,7 +62,7 @@ const FIELD_MAP = {
   militaryExperience: /\b(military[\s_-]?experience|armed[\s_-]?forces[\s_-]?service|current[\s_-]?or[\s_-]?former[\s_-]?military)\b/i,
 };
 
-// Returns a string representation of text associated with a field element
+// Returns combined text from a field element for regex matching
 function getFieldContext(el) {
   const parts = [];
   if (el.name)        parts.push(el.name);
@@ -69,19 +70,66 @@ function getFieldContext(el) {
   if (el.placeholder) parts.push(el.placeholder);
   if (el.className)   parts.push(el.className);
 
-  // Look for a nearby <label>
   if (el.id) {
     const label = document.querySelector(`label[for="${el.id}"]`);
     if (label) parts.push(label.textContent);
   }
-  // Look for parent label
   const parentLabel = el.closest('label');
   if (parentLabel) parts.push(parentLabel.textContent);
-  // Look for adjacent text
   const prev = el.previousElementSibling;
   if (prev) parts.push(prev.textContent);
 
   return parts.join(' ');
+}
+
+// Returns a clean human-readable label for display and custom-mapping lookup
+function getFieldLabel(el) {
+  if (el.id) {
+    try {
+      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (lbl) return lbl.textContent.replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+    } catch (_) {}
+  }
+  const parentLabel = el.closest('label');
+  if (parentLabel) return parentLabel.textContent.replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+
+  const ariaLabel = el.getAttribute('aria-label');
+  if (ariaLabel) return ariaLabel.trim();
+
+  const labelledBy = el.getAttribute('aria-labelledby');
+  if (labelledBy) {
+    const labelEl = document.getElementById(labelledBy);
+    if (labelEl) return labelEl.textContent.replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+  }
+  if (el.placeholder) return el.placeholder;
+  const prev = el.previousElementSibling;
+  if (prev && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(prev.tagName)) {
+    const t = prev.textContent.replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+    if (t) return t;
+  }
+  if (el.name) return el.name.replace(/[_-]/g, ' ').replace(/([A-Z])/g, ' $1').trim();
+  return '';
+}
+
+// Resolves a profile key string directly to a value
+function resolveProfileKey(key, profile) {
+  const p = profile.personal || {};
+  const e = profile.eeo     || {};
+  const vals = {
+    firstName: p.firstName, lastName: p.lastName, middleName: p.middleName,
+    email: p.email, phone: p.phone, phoneDeviceType: p.phoneDeviceType,
+    address1: p.address1, address2: p.address2,
+    city: p.city, state: p.state, zip: p.zip, country: p.country,
+    linkedin: p.linkedin, website: p.website, github: p.github,
+    availableDate: p.availableDate, salary: p.salary, referral: p.referral,
+    summary: profile.summary,
+    workAuthorized: p.workAuthorized, requireSponsorship: p.requireSponsorship,
+    diverseCandidate: p.diverseCandidate,
+    gender: e.gender, genderAtBirth: e.genderAtBirth, ethnicity: e.ethnicity,
+    race: e.race, disability: e.disability, veteran: e.veteran,
+    lgbtq: e.lgbtq, militaryExperience: e.militaryExperience,
+  };
+  return key in vals ? (vals[key] || '') : null;
 }
 
 // Resolves which profile value to use for a given field element
@@ -97,6 +145,7 @@ function resolveValue(el, profile) {
     if (key === 'fullName')           return [profile.personal?.firstName, profile.personal?.lastName].filter(Boolean).join(' ');
     if (key === 'email')              return profile.personal?.email || '';
     if (key === 'phone')              return profile.personal?.phone || '';
+    if (key === 'phoneDeviceType')    return profile.personal?.phoneDeviceType || '';
     if (key === 'address1')           return profile.personal?.address1 || '';
     if (key === 'address2')           return profile.personal?.address2 || '';
     if (key === 'city')               return profile.personal?.city || '';
@@ -112,14 +161,12 @@ function resolveValue(el, profile) {
     if (key === 'startDate')          return profile.personal?.availableDate || '';
     if (key === 'referral')           return profile.personal?.referral || '';
 
-    // Application questions
     if (key === 'workAuthorized')     return profile.personal?.workAuthorized || '';
     if (key === 'requireSponsorship') return profile.personal?.requireSponsorship || '';
     if (key === 'diverseCandidate')   return profile.personal?.diverseCandidate || '';
     if (key === 'workedBefore')       return 'No';
     if (key === 'familyMember')       return 'No';
 
-    // EEO
     if (key === 'genderAtBirth')      return profile.eeo?.genderAtBirth || '';
     if (key === 'gender')             return profile.eeo?.gender || '';
     if (key === 'ethnicity')          return profile.eeo?.ethnicity || '';
@@ -129,7 +176,6 @@ function resolveValue(el, profile) {
     if (key === 'lgbtq')              return profile.eeo?.lgbtq || '';
     if (key === 'militaryExperience') return profile.eeo?.militaryExperience || '';
 
-    // Experience fields — try to figure out index from field name/id
     if (key.startsWith('exp_')) {
       const idx = guessIndex(ctx);
       const exp = (profile.experience || [])[idx];
@@ -142,7 +188,6 @@ function resolveValue(el, profile) {
       if (key === 'exp_desc')     return exp.description || '';
     }
 
-    // Education fields
     if (key.startsWith('edu_')) {
       const idx = guessIndex(ctx);
       const edu = (profile.education || [])[idx];
@@ -156,13 +201,27 @@ function resolveValue(el, profile) {
       if (key === 'edu_studentOrgs') return edu.studentOrgs || '';
     }
   }
-  return null; // no match
+  return null;
+}
+
+// Resolves value, checking user-saved custom mappings first
+function resolveValueWithMappings(el, profile, customMappings) {
+  const label = getFieldLabel(el);
+  if (label && customMappings && Object.keys(customMappings).length) {
+    const mapping = customMappings[label] ||
+      Object.entries(customMappings).find(([k]) => k.toLowerCase() === label.toLowerCase())?.[1];
+    if (mapping) {
+      if (mapping.type === 'value')   return mapping.value;
+      if (mapping.type === 'profile') return resolveProfileKey(mapping.key, profile) ?? '';
+    }
+  }
+  return resolveValue(el, profile);
 }
 
 // Tries to extract an array index from a field's context (e.g. "employer_2" → 1)
 function guessIndex(ctx) {
   const match = ctx.match(/[_\-\s](\d+)[_\-\s]?/);
-  if (match) return parseInt(match[1], 10) - 1; // assume 1-based
+  if (match) return parseInt(match[1], 10) - 1;
   return 0;
 }
 
@@ -170,16 +229,21 @@ function guessIndex(ctx) {
 function fillField(el, value) {
   if (!value) return false;
 
-  const tag = el.tagName.toLowerCase();
+  const tag  = el.tagName.toLowerCase();
   const type = (el.type || '').toLowerCase();
 
   if (type === 'file' || type === 'submit' || type === 'button' || type === 'hidden') return false;
 
   if (tag === 'select') {
-    // Try to find a matching option
     const lower = value.toLowerCase();
     for (const opt of el.options) {
-      if (opt.text.toLowerCase().includes(lower) || opt.value.toLowerCase().includes(lower)) {
+      const optText  = opt.text.toLowerCase();
+      const optValue = opt.value.toLowerCase();
+      // Match in either direction to handle abbreviations vs full names
+      if (optText.includes(lower) || optValue.includes(lower) ||
+          lower.includes(optValue) || lower.includes(optText)) {
+        // Avoid matching empty/placeholder options
+        if (!opt.value) continue;
         el.value = opt.value;
         el.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
@@ -189,7 +253,6 @@ function fillField(el, value) {
   }
 
   if (tag === 'textarea' || tag === 'input') {
-    // Use native setter to trigger React/Vue/Angular onChange
     const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
       tag === 'textarea' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype,
       'value'
@@ -208,42 +271,8 @@ function fillField(el, value) {
   return false;
 }
 
-// Extracts likely job-relevant keywords from the page text
-function extractKeywords() {
-  const stopWords = new Set([
-    'the','and','for','are','but','not','you','all','can','her','was','one',
-    'our','out','had','has','have','him','his','how','its','may','new','now',
-    'old','see','two','way','who','boy','did','get','him','let','put','say',
-    'she','too','use','with','that','this','they','will','from','been','were',
-    'your','into','than','then','when','what','some','more','also','about',
-    'would','there','their','these','those','which','while','where','other',
-    'after','could','years','role','work','team','position','job','candidate',
-    'experience','skills','required','preferred','ability','strong','good',
-    'company','must','including','such','well','provide','ensure','support',
-    'responsibilities','qualifications','requirements','salary','benefits',
-  ]);
-
-  const text = document.body.innerText;
-  const words = text.match(/\b[A-Z][a-zA-Z+#.]{2,}\b/g) || [];
-
-  const freq = {};
-  for (const w of words) {
-    const lw = w.toLowerCase();
-    if (!stopWords.has(lw) && w.length >= 3) {
-      freq[w] = (freq[w] || 0) + 1;
-    }
-  }
-
-  // Return top keywords sorted by frequency
-  return Object.entries(freq)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 40)
-    .map(([word]) => word);
-}
-
 // ── EEO radio-button handling ────────────────────────────────────────────────
 
-// Keywords that identify the radio option text for each profile value
 const EEO_MATCHERS = {
   genderAtBirth: {
     'Male':              ['male'],
@@ -315,8 +344,6 @@ const EEO_MATCHERS = {
   },
 };
 
-// Patterns that identify what EEO/application category a radio group belongs to
-// Order matters: more-specific patterns must come before general ones (e.g. genderAtBirth before gender)
 const EEO_GROUP_PATTERNS = {
   genderAtBirth:      /\b(gender[\s_-]?at[\s_-]?birth|sex[\s_-]?assigned|birth[\s_-]?sex|assigned[\s_-]?at[\s_-]?birth)\b/i,
   gender:             /\b(gender|sex)\b/i,
@@ -333,7 +360,6 @@ const EEO_GROUP_PATTERNS = {
   diverseCandidate:   /\b(diverse[\s_-]?candidate|how[\s_-]?do[\s_-]?you[\s_-]?identify|identify[\s_-]?yourself)\b/i,
 };
 
-// Returns the visible label text for a single radio input
 function getRadioOptionLabel(radio) {
   if (radio.id) {
     try {
@@ -352,7 +378,6 @@ function getRadioOptionLabel(radio) {
   return radio.value || '';
 }
 
-// Returns the question text associated with a radio group
 function getRadioGroupContext(firstRadio) {
   const fieldset = firstRadio.closest('fieldset');
   if (fieldset) {
@@ -372,7 +397,6 @@ function getRadioGroupContext(firstRadio) {
   return firstRadio.name || '';
 }
 
-// Returns the profile value for a given EEO/application category
 function getValueForCategory(category, profile) {
   const eeo      = profile.eeo     || {};
   const personal = profile.personal || {};
@@ -386,11 +410,9 @@ function getValueForCategory(category, profile) {
   return '';
 }
 
-// Finds and checks the correct radio option for each EEO/application category
 function fillEEORadios(profile) {
   let filled = 0;
 
-  // Collect radio groups by name attribute
   const groups = {};
   document.querySelectorAll('input[type="radio"]').forEach(radio => {
     const key = radio.name;
@@ -402,7 +424,6 @@ function fillEEORadios(profile) {
   for (const radios of Object.values(groups)) {
     const groupCtx = getRadioGroupContext(radios[0]).toLowerCase();
 
-    // Determine which category this group represents
     let category = null;
     for (const [cat, pattern] of Object.entries(EEO_GROUP_PATTERNS)) {
       if (pattern.test(groupCtx)) { category = cat; break; }
@@ -415,7 +436,6 @@ function fillEEORadios(profile) {
     const keywords = EEO_MATCHERS[category]?.[profileValue] || [];
     if (!keywords.length) continue;
 
-    // Find the radio option whose label contains one of the keywords
     for (const radio of radios) {
       const label = getRadioOptionLabel(radio).toLowerCase();
       if (keywords.some(kw => label.includes(kw))) {
@@ -433,29 +453,61 @@ function fillEEORadios(profile) {
   return filled;
 }
 
-// Listen for messages from the popup
+// ── Message listener ─────────────────────────────────────────────────────────
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+
   if (msg.action === 'autofill') {
-    const profile = msg.profile;
+    const profile        = msg.profile        || {};
+    const customMappings = msg.customMappings || {};
     const fields = document.querySelectorAll('input, textarea, select');
-    let filled = 0;
-    let skipped = 0;
+    let filled = 0, skipped = 0;
+    const seenLabels    = new Set();
+    const unmatchedLabels = [];
 
     fields.forEach(el => {
-      const value = resolveValue(el, profile);
+      const value = resolveValueWithMappings(el, profile, customMappings);
       if (value !== null) {
         const ok = fillField(el, value);
         ok ? filled++ : skipped++;
+      } else {
+        const label = getFieldLabel(el);
+        const type  = (el.type || '').toLowerCase();
+        if (label && !seenLabels.has(label) &&
+            type !== 'file' && type !== 'submit' && type !== 'button' && type !== 'hidden') {
+          seenLabels.add(label);
+          unmatchedLabels.push(label);
+        }
       }
     });
 
     filled += fillEEORadios(profile);
-
-    sendResponse({ filled, skipped, total: fields.length });
+    sendResponse({ filled, skipped, total: fields.length, unmatched: unmatchedLabels });
   }
 
-  if (msg.action === 'getKeywords') {
-    sendResponse({ keywords: extractKeywords(), url: location.href, title: document.title });
+  if (msg.action === 'scanFields') {
+    const profile        = msg.profile        || {};
+    const customMappings = msg.customMappings || {};
+    const fields = document.querySelectorAll('input, textarea, select');
+    const matched = [], unmatched = [];
+    const seenLabels = new Set();
+
+    fields.forEach(el => {
+      const type = (el.type || '').toLowerCase();
+      if (type === 'file' || type === 'submit' || type === 'button' || type === 'hidden') return;
+      const label = getFieldLabel(el);
+      if (!label || seenLabels.has(label)) return;
+      seenLabels.add(label);
+
+      const value = resolveValueWithMappings(el, profile, customMappings);
+      if (value !== null) {
+        matched.push({ label });
+      } else {
+        unmatched.push({ label });
+      }
+    });
+
+    sendResponse({ matched, unmatched, url: location.href });
   }
 
   return true; // keep channel open for async
